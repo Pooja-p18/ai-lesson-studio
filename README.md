@@ -39,3 +39,10 @@ Keep `DEMO_MODE=true` in `.env`. Click Generate Lesson: you get the 5-scene Vani
 
 ## Not built yet (roadmap)
 Voiceover (`/api/generate-voiceover`), audio-driven timing, FFmpeg MP4 render, per-scene regenerate, Tanglish/Hinglish TTS support check, progress/job polling, Tailwind/Lucide, separate service/animation modules. Those endpoints return HTTP 501 on purpose.
+
+### Recent Progress
+
+- Set up Ollama for local AI model execution.
+- Exploring Qwen 2.5 for locally generated educational content.
+- Working towards replacing cloud-based inference with local model inference.
+- Next: Integrate Ollama with the FastAPI backend and implement AI-powered scene generation.
