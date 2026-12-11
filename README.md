@@ -1,48 +1,42 @@
-# AI Lesson Studio
-Turn any idea into an engaging animated lesson. This is a **working MVP slice**: UI, FastAPI backend, Hugging Face script generation, Demo Mode, editable storyboard, animated SVG preview (3+ looks), and project saving.
+## Current Project Progress
 
-## Architecture
-React (Vite) -> FastAPI (`backend/app/main.py`) -> Hugging Face chat API -> Pydantic-validated scene JSON -> SVG preview in the browser. The HF token lives only in `backend/.env`.
+AI Lesson Studio currently supports AI-powered educational lesson script generation using a locally hosted language model.
 
-## Prerequisites
-Python 3.10+, Node 18+, (later) FFmpeg.
+### Implemented Features
+- FastAPI backend with REST API endpoints.
+- Local AI integration using Ollama.
+- Qwen 2.5 3B model for lesson generation.
+- Topic-based educational script generation.
+- Structured JSON output with scene-wise narration and visual descriptions.
+- Lesson validation using Pydantic.
+- Project saving, retrieval, listing and deletion.
+- FFmpeg availability check.
 
-## Backend
-```
-cd backend
-python -m venv venv
-venv\Scripts\activate        # Windows   |  source venv/bin/activate  (Mac/Linux)
-pip install -r requirements.txt
-copy .env.example .env       # or cp
-uvicorn app.main:app --reload --port 8000
-```
-## Frontend
-```
-cd frontend
-npm install
-npm run dev
-```
-Open http://localhost:5173
+### Technology Stack
+- **Frontend:** Node.js
+- **Backend:** Python, FastAPI
+- **AI Model Runtime:** Ollama
+- **Language Model:** Qwen 2.5 3B
 
-## Test Demo Mode
-Keep `DEMO_MODE=true` in `.env`. Click Generate Lesson: you get the 5-scene Vanishing Gradient lesson (labelled "Demo data, no AI called").
+### Local Setup
 
-## Test real AI
-1. Create a token at huggingface.co/settings/tokens (permission to call Inference Providers).
-2. In `.env`: `HF_TOKEN=hf_...`, `DEMO_MODE=false`, and set `HF_MODEL` to a chat model listed in the current Inference Providers docs.
-3. Restart uvicorn.
+1. Install [Ollama](https://ollama.com/).
+2. Download the model:
 
-## Troubleshooting
-- "Cannot reach the backend": start uvicorn on port 8000.
-- 401: token missing/invalid. 429: rate limit. "Model unavailable": change `HF_MODEL`.
-- Check `http://localhost:8000/health`.
+   `ollama pull qwen2.5:3b`
 
-## Not built yet (roadmap)
-Voiceover (`/api/generate-voiceover`), audio-driven timing, FFmpeg MP4 render, per-scene regenerate, Tanglish/Hinglish TTS support check, progress/job polling, Tailwind/Lucide, separate service/animation modules. Those endpoints return HTTP 501 on purpose.
+3. Configure `backend/.env` using `backend/.env.example`.
+4. Start the backend:
 
-### Recent Progress
+   `uvicorn app.main:app --reload --port 8000`
 
-- Set up Ollama for local AI model execution.
-- Exploring Qwen 2.5 for locally generated educational content.
-- Working towards replacing cloud-based inference with local model inference.
-- Next: Integrate Ollama with the FastAPI backend and implement AI-powered scene generation.
+5. Open the API documentation at `http://localhost:8000/docs`.
+
+### Development Roadmap
+- Frontend and backend integration.
+- Animated educational scene generation.
+- AI voiceover generation.
+- Caption generation.
+- Final educational video rendering and export.
+
+**Current status:** AI lesson script generation using local Ollama is implemented and tested. Animation, voiceover and final video generation are still under development.

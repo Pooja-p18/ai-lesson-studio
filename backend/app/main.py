@@ -60,57 +60,156 @@ def demo_lesson(req: ScriptRequest) -> Lesson:
     return Lesson(title="Vanishing Gradient Problem", language=f"{req.language} ({req.speaking_style})",
                   style=req.animation_style, total_duration=sum(s.duration for s in scenes), scenes=scenes)
 
-# ---------- Hugging Face service ----------
-STYLE_NOTES = {"Hinglish": "Natural Hindi+English mix in Roman script.",
-               "Tanglish": "Natural Tamil+English mix in Roman script."}
+
+# ---------- Ollama local AI service ----------
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+OLLAMA_URL = os.getenv(
+    "OLLAMA_URL",
+    "http://localhost:11434/v1/chat/completions"
+)
+
+STYLE_NOTES = {
+    "Hinglish": "Natural Hindi+English mix in Roman script.",
+    "Tanglish": "Natural Tamil+English mix in Roman script."
+}
+
 
 def build_prompt(r: ScriptRequest) -> str:
-    return f"""Create an educational animated lesson as JSON ONLY (no markdown).
+    return f"""Create an educational animated lesson as JSON ONLY.
+Do not include markdown or explanations outside the JSON.
+
 Topic: {r.topic}
-Language: {r.language}. Speaking style: {r.speaking_style}. {STYLE_NOTES.get(r.speaking_style, '')}
-Keep technical terms in English (Neural Network, Gradient, API, RAG...). Avoid formal textbook tone.
-Audience: {r.audience}. Total duration about {r.duration} seconds. Animation style: {r.animation_style}.
-Schema: {{"title":str,"language":str,"style":str,"total_duration":number,"scenes":[{{"id":int,"duration":number,"narration":str,"visual":str,"on_screen_text":str,"animation":str,"transition":str}}]}}
-Use 4-7 scenes whose durations sum to about {r.duration}."""
+Language: {r.language}
+Speaking style: {r.speaking_style}.
+{STYLE_NOTES.get(r.speaking_style, '')}
+
+Keep technical terms in English.
+Avoid formal textbook tone.
+Audience: {r.audience}.
+Total duration: approximately {r.duration} seconds.
+Animation style: {r.animation_style}.
+
+Create 4-7 meaningful scenes.
+Each scene must explain one logical step of the topic.
+Use concrete visual descriptions that can later be animated.
+Narration should sound natural when spoken aloud.
+Make scene durations add up to approximately {r.duration} seconds.
+
+Return this JSON structure:
+{{
+  "title": "Lesson title",
+  "language": "Language",
+  "style": "Animation style",
+  "total_duration": {r.duration},
+  "scenes": [
+    {{
+      "id": 1,
+      "duration": 10,
+      "narration": "Explanation for this scene.",
+      "visual": "Detailed visual description.",
+      "on_screen_text": "Short text shown on screen",
+      "animation": "pop_in",
+      "transition": "fade"
+    }}
+  ]
+}}"""
+
 
 def extract_json(text: str) -> dict:
-    """Parse JSON, falling back to the outermost {...} block in the text."""
+    """Parse JSON, falling back to the outermost JSON object."""
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        m = re.search(r"\{.*\}", text, re.S)
+        m = re.search(r"\\{.*\\}", text, re.S)
         if not m:
-            raise ValueError("no JSON found")
+            raise ValueError("No JSON found in AI response.")
         return json.loads(m.group(0))
 
-def call_hf(messages: list[dict]) -> str:
-    if not HF_TOKEN:
-        raise HTTPException(401, "HF_TOKEN is missing. Add it to backend/.env or enable DEMO_MODE.")
+
+def call_ollama(messages: list[dict]) -> str:
     try:
-        r = httpx.post(HF_URL, headers={"Authorization": f"Bearer {HF_TOKEN}"}, timeout=90,
-                       json={"model": HF_MODEL, "messages": messages, "max_tokens": 2000, "temperature": 0.6})
+        response = httpx.post(
+            OLLAMA_URL,
+            timeout=180,
+            json={
+                "model": OLLAMA_MODEL,
+                "messages": messages,
+                "temperature": 0.6,
+                "max_tokens": 2500,
+                "stream": False
+            }
+        )
+
+        response.raise_for_status()
+
     except httpx.TimeoutException:
-        raise HTTPException(504, "Hugging Face timed out. Try again.")
+        raise HTTPException(
+            504,
+            "Local AI model took too long. Please try again."
+        )
+    except httpx.ConnectError:
+        raise HTTPException(
+            503,
+            "Ollama is not running. Start Ollama and try again."
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            502,
+            f"Ollama returned an error: {exc.response.status_code}"
+        )
     except httpx.HTTPError:
-        raise HTTPException(502, "Could not reach Hugging Face. Check your network.")
-    if r.status_code in (401, 403): raise HTTPException(401, "Hugging Face rejected the token.")
-    if r.status_code == 429: raise HTTPException(429, "Rate limit reached. Wait a moment and retry.")
-    if r.status_code >= 400: raise HTTPException(502, f"Model unavailable ({r.status_code}). Try another HF_MODEL.")
-    return r.json()["choices"][0]["message"]["content"]
+        raise HTTPException(
+            502,
+            "Could not communicate with the local Ollama service."
+        )
+
+    try:
+        return response.json()["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise HTTPException(
+            502,
+            "Ollama returned an unexpected response."
+        )
+
 
 def generate_lesson(req: ScriptRequest) -> Lesson:
-    msgs = [{"role": "user", "content": build_prompt(req)}]
-    out = call_hf(msgs)
-    for attempt in range(2):  # one retry with a correction prompt
+    messages = [
+        {"role": "user", "content": build_prompt(req)}
+    ]
+
+    output = call_ollama(messages)
+
+    for attempt in range(2):
         try:
-            lesson = Lesson(**extract_json(out))
-            lesson.total_duration = sum(s.duration for s in lesson.scenes)
+            lesson = Lesson(**extract_json(output))
+            lesson.total_duration = sum(
+                scene.duration for scene in lesson.scenes
+            )
             return lesson
+
         except (ValueError, ValidationError):
-            if attempt == 1: break
-            out = call_hf(msgs + [{"role": "assistant", "content": out},
-                {"role": "user", "content": "That was not valid for the schema. Return ONLY the corrected JSON."}])
-    raise HTTPException(422, "The AI returned an invalid lesson. Please try again.")
+            if attempt == 1:
+                break
+
+            messages.extend([
+                {"role": "assistant", "content": output},
+                {
+                    "role": "user",
+                    "content": (
+                        "Your previous response was not valid JSON "
+                        "for the required lesson schema. "
+                        "Return the complete corrected JSON only."
+                    )
+                }
+            ])
+
+            output = call_ollama(messages)
+
+    raise HTTPException(
+        422,
+        "The AI returned an invalid lesson. Please try again."
+    )
+
 
 # ---------- routes ----------
 @app.get("/")
@@ -118,8 +217,13 @@ def root(): return {"app": "AI Lesson Studio"}
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "demo_mode": DEMO_MODE, "hf_configured": bool(HF_TOKEN),
-            "model": HF_MODEL, "ffmpeg": bool(__import__("shutil").which("ffmpeg"))}
+    return {
+        "status": "ok",
+        "demo_mode": DEMO_MODE,
+        "ollama_configured": bool(OLLAMA_MODEL),
+        "model": OLLAMA_MODEL,
+        "ffmpeg": bool(__import__("shutil").which("ffmpeg"))
+    }
 
 @app.post("/api/generate-script")
 def generate_script(req: ScriptRequest):
