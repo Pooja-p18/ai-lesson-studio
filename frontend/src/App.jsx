@@ -86,7 +86,17 @@ export default function App() {
       <aside>
         <h1>AI Lesson Studio</h1>
         {["Create", "My Projects", "Templates", "History", "Settings"].map((n, i) => <button key={n} className={i === 0 ? "on" : ""}>{n}</button>)}
-        <div className="status">{health === null ? "Checking backend…" : health === false ? "Backend offline" : health.demo_mode ? "Demo Mode" : health.hf_configured ? "Hugging Face connected" : "HF token missing"}</div>
+        <div className="status">
+             {health === null
+             ? "Checking backend…"
+             : health === false
+             ? "Backend offline"
+             : health.demo_mode
+             ? "Demo Mode"
+             : health.ollama_configured
+             ? `Ollama connected · ${health.model}`
+             : "Ollama not configured"}
+        </div>
       </aside>
       <main>
         <h2>Create an animated lesson{health?.demo_mode && <span className="badge">Demo Mode</span>}</h2>
